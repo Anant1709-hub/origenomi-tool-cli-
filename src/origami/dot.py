@@ -102,31 +102,25 @@ def extract_coords(report_path, accession):
 
         # Return appropriate markers
         if replicon_type == "plasmid":
-
             if oriV is None:
                 raise ValueError(
                     f"oriV coordinates missing for {accession}."
                 )
-
             return None, oriV, "oriV", replicon_type, topology
 
         else:
+            if dnaA is not None and oriC is not None:
+                return dnaA, oriC, "oriC", replicon_type, topology
+            if oriV is not None:
+                return None, oriV, "oriV", replicon_type, topology
 
-            if dnaA is None or oriC is None:
-                raise ValueError(
-                    f"dnaA or oriC coordinates missing for {accession}."
-                )
-
-            return dnaA, oriC, "oriC", replicon_type, topology
+            raise ValueError(
+                f"dnaA/oriC or oriV coordinates missing for {accession}."
+            )
 
     raise ValueError(
         f"Accession {accession} not found in report."
     )
-
-
-# ============================================================
-# 2. ROTATION CALCULATION
-# ============================================================
 
 def compute_rotated_positions(
     dnaA,
@@ -135,44 +129,25 @@ def compute_rotated_positions(
     replicon_type,
     topology
 ):
-
-    # --------------------------------------------------------
     # ANY LINEAR REPLICON: NO ROTATION
-    # --------------------------------------------------------
-
     if topology == "linear":
-
         origin_rot = origin
-
-        if replicon_type == "chromosome":
+        if replicon_type == "chromosome" and dnaA is not None:
             return 0, dnaA, origin_rot
-
         return 0, None, origin_rot
 
-    # --------------------------------------------------------
-    # CIRCULAR PLASMID: ROTATE USING oriV
-    # --------------------------------------------------------
-
-    if replicon_type == "plasmid":
-
+    # CIRCULAR PLASMID OR oriV-ONLY CHROMOSOME: ROTATE USING oriV
+    if replicon_type == "plasmid" or dnaA is None:
         shift_bp = origin
-
         origin_rot = (origin - shift_bp) % genome_len
-
         return shift_bp, None, origin_rot
 
-    # --------------------------------------------------------
-    # CIRCULAR CHROMOSOME: EXISTING SHORTEST-ARC RULE
-    # --------------------------------------------------------
-
+    # CIRCULAR CHROMOSOME WITH dnaA + oriC: EXISTING SHORTEST-ARC RULE
     a, b = sorted([dnaA, origin])
-
     d = b - a
-
     shift_bp = b if d > genome_len / 2 else a
 
     dnaA_rot = (dnaA - shift_bp) % genome_len
-
     origin_rot = (origin - shift_bp) % genome_len
 
     return shift_bp, dnaA_rot, origin_rot
@@ -287,10 +262,10 @@ def generate_dotplot(
         )
 
     # --------------------------------------------------------
-    # CHROMOSOME: dnaA MARKERS (RED)
+    # CHROMOSOME: dnaA MARKERS (RED) WHEN PRESENT
     # --------------------------------------------------------
 
-    if replicon_type == "chromosome":
+    if replicon_type == "chromosome" and dnaA is not None:
 
         plt.axvline(
             dnaA,
@@ -326,13 +301,13 @@ def generate_dotplot(
     # DYNAMIC TITLE
     # --------------------------------------------------------
 
-    if replicon_type == "chromosome":
+    if dnaA is not None:
 
-        title = "Dot Plot (dnaA = red, oriC = green)"
+        title = f"Dot Plot (dnaA = red, {origin_name} = green)"
 
     else:
 
-        title = "Dot Plot (oriV = green)"
+        title = f"Dot Plot ({origin_name} = green)"
 
     plt.title(
         title,
@@ -373,8 +348,6 @@ def generate_dotplot(
     plt.close()
 
     return png
-
-
 # ============================================================
 # 6. MAIN FUNCTION FOR ONE REPLICON
 # ============================================================
@@ -546,6 +519,10 @@ def plot_dotplot(
         blocks = parse_blocks(coords_path)
 
         print("Alignment blocks:", len(blocks))
+
+        if dnaA is not None:
+            print("Original dnaA position:", dnaA)
+            print("Comparison dnaA position:", dnaA_rot)
 
         output_png = generate_dotplot(
             blocks,

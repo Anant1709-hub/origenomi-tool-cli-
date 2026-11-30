@@ -106,101 +106,101 @@ def generate_all_plots(
     plot_dir = os.path.join(work_dir, "plot")
     os.makedirs(plot_dir, exist_ok=True)
     report_info = parse_report(report_path)
-
     for seq_id, data in report_info.items():
-        if data["topology"] != "circular":
-            print(f"Skipping Circos for {seq_id}: not circular.")
-            continue
-
-        
-        if data["replicon_type"] == "plasmid":
-
-            # Circular plasmid: oriV is the rotation anchor.
-            if not data["oriV_found"]:
-                print(f"Skipping {seq_id}: circular plasmid has no oriV hit.")
-                continue
-
+            is_circular = data["topology"] == "circular"
             dnaA_start = None
             oriC_list = []
-            oriV_start = data["oriV_start"]
-            shift_bp = oriV_start
-            write_rotation_report(rotation_report,seq_id,shift_bp,"oriv",genome_length[seq_id])
-
-        else:
-
-            # Circular chromosome: both dnaA and oriC are required.
-            if not (data["dnaA_found"] and data["oriC_found"]):
-                print(f"Skipping {seq_id}: chromosome lacks dnaA or oriC.")
-                continue
-
-            dnaA_start = data["dnaA_start"]
-            oriC_list = data["oriC_list"]
             oriV_start = None
+            shift_bp = None
 
-            oriC_start = oriC_list[0][0]
+            if data["replicon_type"] == "plasmid":
+                if not data["oriV_found"]:
+                    print(f"Skipping {seq_id}: plasmid has no oriV hit.")
+                    continue
 
-            # Calculate circular distances between dnaA and oriC.
-            genome_len = len(
-                _find_record(gcf_fasta_path, seq_id).seq
-            )
-
-            dist_dnaa_to_oric = (
-                oriC_start - dnaA_start
-            ) % genome_len
-
-            dist_oric_to_dnaa = (
-                dnaA_start - oriC_start
-            ) % genome_len
-
-            # Select the anchor that keeps both markers together.
-            if dist_dnaa_to_oric < dist_oric_to_dnaa:
-                shift_bp = dnaA_start
-                print(f"{seq_id}: Rotating from dnaA at {shift_bp}")
-                write_rotation_report(rotation_report,seq_id,shift_bp,"dnaA",genome_length[seq_id])
+                oriV_start = data["oriV_start"]
+                if is_circular:
+                    shift_bp = oriV_start
+                    write_rotation_report(
+                        rotation_report, seq_id, shift_bp, "oriv", genome_length[seq_id]
+                    )
 
             else:
-                shift_bp = oriC_start
-                print(f"{seq_id}: Rotating from oriC at {shift_bp}")
-                write_rotation_report(rotation_report,seq_id,shift_bp,"oric",genome_length[seq_id])
+                # Chromosome: prefer dnaA + oriC, fall back to oriV if present
+                if data["dnaA_found"] and data["oriC_found"]:
+                    dnaA_start = data["dnaA_start"]
+                    oriC_list = data["oriC_list"]
 
+                    if is_circular:
+                        oriC_start = oriC_list[0][0]
+                        genome_len = len(_find_record(gcf_fasta_path, seq_id).seq)
 
-        orig_png = plot_circos(
-            gcf_fasta_path,
-            seq_id,
-            dnaA_start,
-            oriC_list,
-            plot_dir,
-            oriV_start=oriV_start,
-            replicon_type=data["replicon_type"],
-            topology=data["topology"],
-        )
+                        dist_dnaa_to_oric = (oriC_start - dnaA_start) % genome_len
+                        dist_oric_to_dnaa = (dnaA_start - oriC_start) % genome_len
 
-        rot_png = plot_rotated_circos(
-            gcf_fasta_path,
-            seq_id,
-            dnaA_start,
-            oriC_list,
-            shift_bp,
-            plot_dir,
-            oriV_start=oriV_start,
-            replicon_type=data["replicon_type"],
-            topology=data["topology"],
-        )
+                        if dist_dnaa_to_oric < dist_oric_to_dnaa:
+                            shift_bp = dnaA_start
+                            print(f"{seq_id}: Rotating from dnaA at {shift_bp}")
+                            write_rotation_report(
+                                rotation_report, seq_id, shift_bp, "dnaA", genome_length[seq_id]
+                            )
+                        else:
+                            shift_bp = oriC_start
+                            print(f"{seq_id}: Rotating from oriC at {shift_bp}")
+                            write_rotation_report(
+                                rotation_report, seq_id, shift_bp, "oric", genome_length[seq_id]
+                            )
 
-        # Dot plot output goes directly into the same plot directory.
-        dot_png = plot_dotplot(
-            os.path.basename(fasta_output_path),
-            os.path.basename(rotated_fasta_path),
-            os.path.basename(report_path),
-            output_dir=work_dir,
-            accession=seq_id,
-            plot_output_dir=plot_dir
-        )
+                elif data["oriV_found"]:
+                    oriV_start = data["oriV_start"]
+                    if is_circular:
+                        shift_bp = oriV_start
+                        print(f"{seq_id}: Rotating chromosome from oriV at {shift_bp}")
+                        write_rotation_report(
+                            rotation_report, seq_id, shift_bp, "oriv", genome_length[seq_id]
+                        )
 
-        # Do not copy a plot onto itself; preserve the dot.py filename.
-        # If your downstream naming convention needs a renamed copy, add it here.
-        if dot_png and os.path.abspath(os.path.dirname(dot_png)) != os.path.abspath(plot_dir):
-            shutil.copy2(dot_png, os.path.join(plot_dir, f"{seq_id}_dotplot.png"))
+                else:
+                    print(f"Skipping {seq_id}: chromosome lacks (dnaA + oriC) and oriV.")
+                    continue
+
+            # Generate original Circos plot for BOTH circular and linear replicons
+            orig_png = plot_circos(
+                gcf_fasta_path,
+                seq_id,
+                dnaA_start,
+                oriC_list,
+                plot_dir,
+                oriV_start=oriV_start,
+                replicon_type=data["replicon_type"],
+                topology=data["topology"],
+            )
+
+            # Only circular replicons get rotated Circos plots and dotplots
+            if is_circular:
+                rot_png = plot_rotated_circos(
+                    gcf_fasta_path,
+                    seq_id,
+                    dnaA_start,
+                    oriC_list,
+                    shift_bp,
+                    plot_dir,
+                    oriV_start=oriV_start,
+                    replicon_type=data["replicon_type"],
+                    topology=data["topology"],
+                )
+
+                dot_png = plot_dotplot(
+                    os.path.basename(fasta_output_path),
+                    os.path.basename(rotated_fasta_path),
+                    os.path.basename(report_path),
+                    output_dir=work_dir,
+                    accession=seq_id,
+                    plot_output_dir=plot_dir,
+                )
+
+                if dot_png and os.path.abspath(os.path.dirname(dot_png)) != os.path.abspath(plot_dir):
+                    shutil.copy2(dot_png, os.path.join(plot_dir, f"{seq_id}_dotplot.png"))
 
     synteny_dir = os.path.join(work_dir, "linear_synteny")
     os.makedirs(synteny_dir, exist_ok=True)

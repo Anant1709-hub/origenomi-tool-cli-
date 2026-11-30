@@ -212,8 +212,6 @@ def generate_circos(
     finally:
         plt.close(fig)
 
-
-
 def _prepare_plot_inputs(
     fna_path,
     accession,
