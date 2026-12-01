@@ -343,7 +343,7 @@ def generate_dotplot(
 
     plt.savefig(png, dpi=300)
 
-    plt.savefig(svg)
+    # plt.savefig(svg)
 
     plt.close()
 

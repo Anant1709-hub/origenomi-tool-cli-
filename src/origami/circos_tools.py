@@ -203,10 +203,10 @@ def generate_circos(
 
         os.makedirs(output_dir, exist_ok=True)
         png = os.path.join(output_dir, f"{record.id}{suffix}.png")
-        svg = os.path.join(output_dir, f"{record.id}{suffix}.svg")
+        # svg = os.path.join(output_dir, f"{record.id}{suffix}.svg")
 
         fig.savefig(png, dpi=400, bbox_inches="tight")
-        fig.savefig(svg, bbox_inches="tight")
+        # fig.savefig(svg, bbox_inches="tight")
         return png
 
     finally:

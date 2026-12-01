@@ -189,18 +189,17 @@ def generate_all_plots(
                     replicon_type=data["replicon_type"],
                     topology=data["topology"],
                 )
-
-                dot_png = plot_dotplot(
-                    os.path.basename(fasta_output_path),
-                    os.path.basename(rotated_fasta_path),
-                    os.path.basename(report_path),
-                    output_dir=work_dir,
-                    accession=seq_id,
-                    plot_output_dir=plot_dir,
-                )
-
-                if dot_png and os.path.abspath(os.path.dirname(dot_png)) != os.path.abspath(plot_dir):
-                    shutil.copy2(dot_png, os.path.join(plot_dir, f"{seq_id}_dotplot.png"))
+            dot_png = plot_dotplot(
+                                os.path.basename(fasta_output_path),
+                                os.path.basename(rotated_fasta_path),
+                                os.path.basename(report_path),
+                                output_dir=work_dir,
+                                accession=seq_id,
+                                plot_output_dir=plot_dir,
+                            )
+            
+            if dot_png and os.path.abspath(os.path.dirname(dot_png)) != os.path.abspath(plot_dir):
+                shutil.copy2(dot_png, os.path.join(plot_dir, f"{seq_id}_dotplot.png"))
 
     synteny_dir = os.path.join(work_dir, "linear_synteny")
     os.makedirs(synteny_dir, exist_ok=True)

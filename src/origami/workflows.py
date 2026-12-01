@@ -104,29 +104,29 @@ def run_full(args, logger=None):
 
     # Trim + Extend
     adjusted_records = []
-    extension_added_to_a_seq = {} # What is the length of extension added to the replicon
+    original_seqs_by_header = {}
+    extension_added_to_a_seq = {}  # What is the length of extension added to the replicon
     nc_id_gbff = []
-    nc_id_circular_or_linear = {} # To know if every replicon is circular or linear
+    nc_id_circular_or_linear = {}  # To know if every replicon is circular or linear
     nc_id_genome_length = {}  # For every replicon length
     url = NCBI_URL
+
     for header, seq in stream_fasta(args.input):
 
         nc = get_nc_id_from_header(header)
         nc_id_gbff.append(nc)
 
         trimmed_seq, trim_msg = detect_terminal_overlap(header, seq, paths, logger=logger)
+        original_seqs_by_header[header] = trimmed_seq
         append_fasta_record(paths.original_fasta, header, trimmed_seq)
 
-        extended_seq,num_of_seq = prepare_chromosome_sequence(header, trimmed_seq)
+        extended_seq, num_of_seq = prepare_chromosome_sequence(header, trimmed_seq)
         extension_added_to_a_seq[header] = num_of_seq
         append_fasta_record(paths.final_fasta, header, extended_seq)
 
         write_trim_record_block(paths.report, header, trim_msg)
         gp.update_trim(1)
 
-        # Downloading gbff file to check if the sequence is linear or cicular but this has many issues
-        # New Plan is to ask the user if the sequence is circular or linear
-        # So this code will be removed later
         params = {
             "db": "nuccore",
             "id": nc,
@@ -140,11 +140,10 @@ def run_full(args, logger=None):
         gbff = response.text
 
         output_path = os.path.join(paths.gbff_dir, f"{nc}.gbff")
-        first_line = ''
         with open(output_path, "w") as file:
             file.write(gbff)
 
-        with open(output_path,"r") as file:
+        with open(output_path, "r") as file:
             first_line = file.readline()
 
         length_shape = first_line.split()
@@ -269,17 +268,27 @@ def run_full(args, logger=None):
     rotated_records = []
 
     for header, seq_adjusted, pairs, chosen, found in adjusted_records:
+        nc_id = get_nc_id_from_header(header)
+        is_circular = nc_id_circular_or_linear[nc_id] == "circular"
+        unrotated_seq = original_seqs_by_header[header]
+
         if found == "ORIC":
             rid = _record_id(header)
             top_dnaa = select_top_hits(dnaA_hits_ext.get(rid, []), k=3)
             top_oric = select_top_hits(oriC_hits_ext.get(rid, []), k=7)
 
-            # Always use adjusted coords (they're identical to originals in normal cases)
+            if not is_circular:
+                # Linear replicons are never rotated; keep original sequence as-is
+                rotated_records.append((header, unrotated_seq))
+                write_intermediate_record_block(paths.report, header, top_dnaa, top_oric, pairs, chosen)
+                continue
+
             dnaa_coords = chosen.get("dnaA_coords_adj")
             oric_coords = chosen.get("oriC_coords_adj")
 
             if not dnaa_coords and not oric_coords:
-                # print(f"[WARN] No dnaA or oriC found for {header}, skipping rotation.")
+                rotated_records.append((header, seq_adjusted))
+                write_intermediate_record_block(paths.report, header, top_dnaa, top_oric, pairs, chosen)
                 continue
 
             dnaa_start, dnaa_end = dnaa_coords if dnaa_coords else (None, None)
@@ -289,21 +298,16 @@ def run_full(args, logger=None):
 
             # ---- CASE: both markers present ----
             if dnaa_start is not None and oric_start is not None:
-
                 dnaa_start = int(dnaa_start)
                 oric_start = int(oric_start)
 
-                # Compute circular distances
                 dist_dnaa_to_oric = (oric_start - dnaa_start) % genome_len
                 dist_oric_to_dnaa = (dnaa_start - oric_start) % genome_len
 
-                # Choose anchor giving minimal separation
                 if dist_dnaa_to_oric < dist_oric_to_dnaa:
-                    # dnaA → oriC forward distance is smaller
                     start_coord = dnaa_start
                     chosen_feature = "dnaA"
                 else:
-                    # oriC → dnaA forward distance is smaller
                     start_coord = oric_start
                     chosen_feature = "oriC"
 
@@ -317,34 +321,39 @@ def run_full(args, logger=None):
                 start_coord = int(oric_start)
                 chosen_feature = "oriC"
 
-            # ---- Perform rotation ----
             rotated = rotate_sequence(seq_adjusted, start_coord - 1)
             rotated_records.append((header, rotated))
-            # print(f"Rotated {header} using minimal-distance anchor: {chosen_feature} at {start_coord}")
-
             write_intermediate_record_block(paths.report, header, top_dnaa, top_oric, pairs, chosen)
+
         elif found == "ORIV":
             rid = _record_id(header)
-
             top_oriv_hit = select_top_hits(oriv_hits_ext.get(rid, []), k=5)
+
+            if not is_circular:
+                # Linear replicons are never rotated; keep original sequence as-is
+                rotated_records.append((header, unrotated_seq))
+                write_intermediate_record_block(paths.report, header, None, top_oriv_hit, pairs, chosen)
+                continue
+
             oriv_start = chosen["adjusted_coordinates"]["start"]
             rotated = rotate_sequence(seq_adjusted, oriv_start - 1)
             rotated_records.append((header, rotated))
-
             write_intermediate_record_block(paths.report, header, None, top_oriv_hit, pairs, chosen)
+
         else:
-            rotated_records.append((header, seq_adjusted))
+            # No origin found: keep unrotated sequence for both circular and linear
+            out_seq = seq_adjusted if is_circular else unrotated_seq
+            rotated_records.append((header, out_seq))
             write_intermediate_record_block(paths.report, header, None, None, pairs, chosen)
 
-
-    # Rewrite final.fasta with rotated sequences
+    # Rewrite final.fasta with ALL replicons (circular rotated, linear unrotated)
     if os.path.exists(paths.final_fasta):
         os.remove(paths.final_fasta)
+    open(paths.final_fasta, "w").close()
+
     for header, seq in rotated_records:
-        nc_id = get_nc_id_from_header(header)
-        if nc_id_circular_or_linear[nc_id] == "circular":
-            append_fasta_record(paths.final_fasta, header, seq)
-    
+        append_fasta_record(paths.final_fasta, header, seq)    
+
     if args.keep_plot:
         # print("[LOG] --keep-plot enabled → generating multi-sequence plots...")
         generate_all_plots(

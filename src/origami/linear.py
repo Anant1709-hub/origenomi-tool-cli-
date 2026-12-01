@@ -12,6 +12,9 @@ def run_linear_synteny_plot(work_dir):
     temp_work_dir = os.path.dirname(work_dir)
     fna_files = sorted(glob.glob(os.path.join(temp_work_dir, "*.fna")))
 
+    original_fna = None
+    rotated_fna = None
+
     for f in fna_files:
         if f.endswith(".fna"):
 
@@ -28,18 +31,12 @@ def run_linear_synteny_plot(work_dir):
     # print("[INFO] Using ORIGINAL :", original_fna)
     # print("[INFO] Using ROTATED  :", rotated_fna)
 
-    # ------------------------------------------------------------
-    # 3. COPY TO TEMPORARY NAMES
-    # ------------------------------------------------------------
     tmp_original = os.path.join(work_dir, "Original.fna")
     tmp_rotated  = os.path.join(work_dir, "Origenomi.fna")
 
     shutil.copy(original_fna, tmp_original)
     shutil.copy(rotated_fna, tmp_rotated)
 
-    # ------------------------------------------------------------
-    # 4. RUN PMAUVE
-    # ------------------------------------------------------------
     outdir = os.path.join(work_dir, "pgv_out")
     os.makedirs(outdir, exist_ok=True)
 
@@ -72,9 +69,6 @@ def run_linear_synteny_plot(work_dir):
         # print("[ERROR] pgv-pmauve failed:", e)
         return None
 
-    # ------------------------------------------------------------
-    # 5. SAVE PNG
-    # ------------------------------------------------------------
     src = os.path.join(outdir, "result.png")
     plots_dir = os.path.join(os.path.dirname(work_dir), "plots")
     os.makedirs(plots_dir, exist_ok=True)
